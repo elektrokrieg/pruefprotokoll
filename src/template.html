@@ -540,8 +540,11 @@ function pdfTable(doc,y,rowsArr,kind,rh){
     COLS.forEach(function(c,i){
       box(doc,xs[i],y,TW[i],rh);
       var v=r[c[0]]; if(v===''||v==null) return;
-      if (c[0]==='ziel') tx(doc,fit(doc,v,TW[i]-1.6),xs[i]+0.8,y+rh/2+1.1);
-      else tx(doc,fit(doc,v,TW[i]-1),xs[i]+TW[i]/2,y+rh/2+1.1,{align:'center'});
+      var mw = c[0]==='ziel' ? TW[i]-1.6 : TW[i]-1, fs=8;
+      while (fs>5.5 && doc.getTextWidth(String(v))>mw) { fs-=0.25; doc.setFontSize(fs); }
+      if (c[0]==='ziel') tx(doc,fit(doc,v,mw),xs[i]+0.8,y+rh/2+1.1);
+      else tx(doc,fit(doc,v,mw),xs[i]+TW[i]/2,y+rh/2+1.1,{align:'center'});
+      doc.setFontSize(8);
     });
     y+=rh;
   });

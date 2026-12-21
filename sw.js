@@ -1,5 +1,5 @@
 // Service Worker - Elektro Krieg Pruefprotokoll
-const CACHE_NAME = 'pruefprotokoll-v1.0.0';
+const CACHE_NAME = 'pruefprotokoll-v1.0.1';
 const BASE = '/pruefprotokoll/';
 const ASSETS = [BASE, BASE + 'index.html', BASE + 'manifest.json', BASE + 'icon-192.png', BASE + 'icon-512.png', BASE + 'apple-touch-icon.png',
   'https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js'];
