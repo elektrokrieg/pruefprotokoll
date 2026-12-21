@@ -120,10 +120,11 @@ table.mt{border-collapse:collapse;width:100%;min-width:1130px;font-size:13px}
   <div class="plist" id="plist"></div>
   <div class="row-tools">
     <button class="btn" onclick="exportJson()">Aktuelles als Datei sichern</button>
+    <label class="btn pri" style="display:inline-flex;align-items:center" id="btnXl">Excel importieren<input type="file" accept=".xlsx,.xlsm,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" style="display:none" onchange="importExcel(this)"></label>
     <label class="btn" style="display:inline-flex;align-items:center">Datei öffnen<input type="file" accept=".json,application/json" style="display:none" onchange="importJson(this)"></label>
     <button class="btn pri" onclick="closeModal('listModal')" style="margin-left:auto">Schließen</button>
   </div>
-  <p class="hint">Protokolle werden auf diesem Gerät gespeichert. Mit „Als Datei sichern“ kannst du ein Protokoll auf ein anderes Gerät übertragen.</p>
+  <p class="hint">Protokolle werden auf diesem Gerät gespeichert. Mit „Als Datei sichern“ kannst du ein Protokoll auf ein anderes Gerät übertragen. „Excel importieren“ liest ein altes Excel-Prüfprotokoll ein und legt daraus ein neues Protokoll an (ohne Unterschriften).</p>
 </div></div>
 
 <div class="modal" id="sigModal"><div class="mbox">
@@ -458,6 +459,91 @@ window.importJson = function(el){
       S=o; touch(); saveDB(); closeModal('listModal'); render(); toast('Protokoll geladen'); }
     catch(e){ toast('Datei konnte nicht gelesen werden'); } el.value=''; };
   r.readAsText(f);
+};
+
+
+// ================= Excel-Import =================
+var XLSX_URL='https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js';
+function loadXlsx(){
+  return new Promise(function(res,rej){
+    if (window.XLSX) return res();
+    var sc=document.createElement('script'); sc.src=XLSX_URL; sc.onload=function(){res();}; sc.onerror=function(){rej(new Error('Excel-Leser konnte nicht geladen werden. Bitte einmal mit Internet öffnen.'));};
+    document.head.appendChild(sc);
+  });
+}
+function xlVal(ws,ref){
+  var c=ws[ref]; if(!c) return '';
+  if (c.t==='b') return !!c.v;
+  if (c.t==='d' && c.v instanceof Date) { var d=c.v; return ('0'+d.getDate()).slice(-2)+'.'+('0'+(d.getMonth()+1)).slice(-2)+'.'+d.getFullYear(); }
+  if (c.t==='n') { var n=parseFloat(Number(c.v).toPrecision(6)); return String(n).replace('.',','); }
+  if (c.t==='e') return '';
+  return String(c.v==null?'':c.v).trim();
+}
+function xlTxt(ws,ref){ var v=xlVal(ws,ref); return (v===true||v===false)?'':v; }
+function xlB(ws,ref){ var c=ws[ref]; return !!(c && c.t==='b' && c.v); }
+function xlIso(t){ var m=/^(\d{1,2})\.(\d{1,2})\.(\d{4})$/.exec(t||''); return m? m[3]+'-'+('0'+m[2]).slice(-2)+'-'+('0'+m[1]).slice(-2) : ''; }
+function xlIO(ws,a,n){ return xlB(ws,a)?'io':(xlB(ws,n)?'nio':''); }
+var XL_COLS=[['nr','A'],['ziel','D'],['typ','AC'],['leiter','AK'],['char','AX'],['in','BI'],['zs','BM'],['x2','BR'],['rohne','BW'],['rmit','CA'],['inar','CE'],['idn','CI'],['imess','CM'],['ausl','CR'],['ul','CZ'],['code','DE']];
+function xlRows(ws,start,end){
+  var r=[]; for(var row=start; row<end; row+=3){ var o={}; XL_COLS.forEach(function(c){ o[c[0]]=xlTxt(ws,c[1]+row); }); r.push(o); } return r;
+}
+function xlFindRow(ws,col,re,from,to){ for(var r=from;r<=to;r++){ var v=xlTxt(ws,col+r); if(v && re.test(v)) return r; } return 0; }
+function excelToState(wb){
+  var sh=wb.SheetNames.map(function(n){return wb.Sheets[n];});
+  var s1=sh[0];
+  if (!/Prüfung elektrischer Anlagen/i.test(xlTxt(s1,'A6')) || !/Prüfung nach/i.test(xlTxt(s1,'A39')))
+    throw new Error('Das sieht nicht wie das Prüfprotokoll aus (Seite 1 passt nicht zur Vorlage).');
+  var st=newState(); var k=st.kunde, p=st.s1;
+  k.protNr=(xlTxt(s1,'A18').replace(/^Nr\.?\s*/i,'Nr. ')||'Nr. 1');
+  k.kundenNr=xlTxt(s1,'CB18'); k.zusatz=xlTxt(s1,'A24'); k.name=xlTxt(s1,'A27'); k.strasse=xlTxt(s1,'A30'); k.ort=xlTxt(s1,'A33'); k.anlage=xlTxt(s1,'I36');
+  p.nach={vde600:xlB(s1,'AF39'),vde105:xlB(s1,'AY39'),dguv3:xlB(s1,'BN39'),betrsichv:xlB(s1,'CS39'),echeck:xlB(s1,'DF39')};
+  p.art={neu:xlB(s1,'I42'),erw:xlB(s1,'W42'),aend:xlB(s1,'AJ42'),inst:xlB(s1,'BA42'),wdh:xlB(s1,'BX42')};
+  p.beginn=xlIso(xlTxt(s1,'P45')); p.ende=xlIso(xlTxt(s1,'P48'));
+  p.beauftragter=xlTxt(s1,'AL48'); p.pruefer=xlTxt(s1,'CA48');
+  p.netz=xlTxt(s1,'A51').replace(/^Netz\s*/i,'')||'230 / 400V';
+  [['TN-C','AY51'],['TN-S','BH51'],['TN-C-S','BS51'],['TT','CA51'],['IT','CI51']].forEach(function(x){ if(xlB(s1,x[1])) p.netzform=x[0]; });
+  p.netzbetreiber=xlTxt(s1,'L54');
+  [['b_auswahl',60,'AA','AF'],['b_trenn',63,'AA','AF'],['b_brand',66,'AA','AF'],['b_gst',69,'AA','AF'],['b_kabel',72,'AA','AF'],
+   ['b_kennz',60,'BT','BY'],['b_npe',63,'BT','BY'],['b_leiter',66,'BT','BY'],['b_schutz',69,'BT','BY'],['b_basis',72,'BT','BY'],
+   ['b_zug',60,'CY','DD'],['b_spa',63,'CY','DD'],['b_zpa',66,'CY','DD'],['b_doku',69,'CY','DD']].forEach(function(x){ p.bes[x[0]]=xlIO(s1,x[2]+x[1],x[3]+x[1]); });
+  p.ergBl=xlB(s1,'CV72');
+  [['e_funk',78,'AA','AF'],['e_fi',81,'AA','AF'],['e_schutz',78,'BT','BY'],['e_dreh',81,'BT','BY'],['e_rdf',75,'CY','DD'],['e_sf',78,'CY','DD'],['e_gst',81,'CY','DD']]
+    .forEach(function(x){ p.erp[x[0]]=xlIO(s1,x[2]+x[1],x[3]+x[1]); });
+  p.spf=xlB(s1,'AA84'); p.schutzl=xlB(s1,'BR84'); p.erdung=xlTxt(s1,'CN84'); p.pa=xlB(s1,'AA87');
+  [['fund','AA90'],['hwl','AU90'],['hzg','BM90'],['edv','CF90'],['ant','DA90'],['hes','AA93'],['hsl','AU93'],['klima','BM93'],['tel','CF93'],['geb','DA93'],
+   ['wzz','AA96'],['gas','AU96'],['aufz','BM96'],['blitz','CF96']].forEach(function(x){ p.paItems[x[0]]=xlB(s1,x[1]); });
+  p.geraete=['AK','BM','CO'].map(function(c){ return {fab:xlTxt(s1,c+'99'), typ:xlTxt(s1,c+'102')}; });
+  p.verteiler=xlTxt(s1,'AU105');
+  var erg=xlFindRow(s1,'A',/Prüfergebnis/i,120,200)||141;
+  p.rows=xlRows(s1,120,erg);
+  p.ergebnis=xlB(s1,'AK'+erg)?'keine':(xlB(s1,'AK'+(erg+3))?'maengel':'');
+  p.plakette=xlB(s1,'BQ'+erg)?'ja':(xlB(s1,'BQ'+(erg+3))?'nein':'');
+  p.naechste=xlTxt(s1,'CM'+erg); p.maengelText=xlTxt(s1,'AP'+(erg+3));
+  var fr=xlFindRow(s1,'A',/Gemäß Übergabebericht/i,erg,erg+30);
+  if (fr) { st.footer.uebergabe=xlB(s1,'AZ'+fr); st.footer.zustand=xlB(s1,'AZ'+(fr+3)); st.footer.urteil=xlB(s1,'DD'+fr)?'ja':(xlB(s1,'DD'+(fr+3))?'nein':''); }
+  st.pages=[];
+  sh.slice(1).forEach(function(ws){
+    if (!/Stromkreisverteiler/i.test(xlTxt(ws,'AA39'))) return;
+    var endRow=xlFindRow(ws,'A',/^Auftraggeber$/i,54,400)||142;
+    var an=xlTxt(ws,'I36');
+    st.pages.push({anlage:(an && an!==k.anlage)?an:'', verteiler:xlTxt(ws,'AU39'), rows:xlRows(ws,54,endRow-5)});
+  });
+  if (!st.pages.length) st.pages.push({anlage:'',verteiler:'',rows:rows(ROWS_MS)});
+  return st;
+}
+window.importExcel = async function(el){
+  var f=el.files[0]; if(!f) return; el.value='';
+  var lbl=document.getElementById('btnXl'), old=lbl.firstChild.textContent; lbl.firstChild.textContent='Wird gelesen …';
+  try {
+    await loadXlsx();
+    var buf=await f.arrayBuffer();
+    var wb=XLSX.read(buf,{type:'array',cellDates:true});
+    var st=excelToState(wb);
+    var n=0; st.pages.forEach(function(pg){ pg.rows.forEach(function(r){ if(r.nr||r.ziel) n++; }); });
+    saveDB(); S=st; touch(); saveDB(); closeModal('listModal'); render(); window.scrollTo(0,0);
+    toast('Excel übernommen: '+(1+st.pages.length)+' Seiten, '+n+' Stromkreise');
+  } catch(e){ console.error(e); alert('Import fehlgeschlagen: '+e.message); }
+  lbl.firstChild.textContent=old;
 };
 
 // ================= PDF =================
