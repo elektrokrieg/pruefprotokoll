@@ -15,6 +15,8 @@ self.addEventListener('fetch', e => {
   const req = e.request;
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
+  // GitHub-API nie cachen (Online-Speicherung)
+  if (url.hostname === 'api.github.com') return;
   // version.json immer frisch
   if (url.pathname.endsWith('version.json')) { e.respondWith(fetch(req).catch(() => new Response('{}'))); return; }
   // Seite selbst: erst Netz, sonst Cache (offline)
