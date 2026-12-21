@@ -106,6 +106,15 @@ table.mt{border-collapse:collapse;width:100%;min-width:1130px;font-size:13px}
 .tabs button.on{color:var(--navy);border-bottom-color:var(--navy)}
 .osearch{width:100%;border:1px solid var(--line);border-radius:8px;padding:10px;min-height:44px;margin-bottom:8px}
 .kgrp{margin:10px 0 2px;font-weight:700;color:var(--navy);font-size:14px}
+.tree details{border-left:2px solid #e3eaf2;margin:4px 0 4px 6px;padding-left:8px}
+.tree>details{border-left:0;margin-left:0;padding-left:0;border-bottom:1px solid #eef1f4}
+.tree summary{cursor:pointer;list-style:none;display:flex;align-items:center;gap:8px;min-height:44px;padding:4px 2px;font-weight:700;color:var(--navy)}
+.tree summary::-webkit-details-marker{display:none}
+.tree summary::before{content:"";width:7px;height:7px;border:solid var(--navy);border-width:0 2px 2px 0;transform:rotate(-45deg);transition:transform .15s;flex:none;margin-right:2px}
+.tree details[open]>summary::before{transform:rotate(45deg)}
+.tree summary .cnt{font-weight:400;color:var(--muted);font-size:12px;margin-left:auto;background:var(--soft);border-radius:10px;padding:1px 8px}
+.tree .lv1>summary{font-size:16px}.tree .lv2>summary{font-size:15px}.tree .lv3>summary{font-size:14px}.tree .lv4>summary{font-size:13px;color:var(--ink)}
+@media(prefers-reduced-motion:reduce){.tree summary::before{transition:none}}
 .plist div .btns{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
 .trenn{display:grid;grid-template-columns:repeat(auto-fill,minmax(58px,1fr));gap:6px}
 .toast{position:fixed;left:50%;bottom:calc(20px + env(safe-area-inset-bottom));transform:translateX(-50%);background:#1b1f24;color:#fff;padding:10px 16px;border-radius:8px;z-index:200;opacity:0;transition:opacity .25s;pointer-events:none;font-size:14px}
@@ -131,7 +140,7 @@ table.mt{border-collapse:collapse;width:100%;min-width:1130px;font-size:13px}
 <div class="modal" id="listModal"><div class="mbox">
   <h3>Protokolle</h3>
   <div class="tabs"><button id="tabOnline" onclick="showTab('online')">Online (alle Kunden)</button><button id="tabLocal" onclick="showTab('local')">Auf diesem Gerät</button></div>
-  <div id="paneOnline"><input class="osearch" id="osearch" placeholder="Kunde, Anlage oder Verteiler suchen …" autocomplete="off"><div class="plist" id="olist"></div></div>
+  <div id="paneOnline"><input class="osearch" id="osearch" placeholder="Ort, Kunde, UV oder Jahr suchen …" autocomplete="off"><div class="plist" id="olist"></div></div>
   <div id="paneLocal"><div class="plist" id="plist"></div></div>
   <div class="row-tools">
     <button class="btn" onclick="newProtocol()">Leeres Protokoll</button>
@@ -641,16 +650,18 @@ async function ghPut(path,obj,msg,sha){
   if (!r.ok) throw new Error('GitHub '+r.status+': '+(d.message||''));
   return d.content.sha;
 }
+// Gliederung: Ort / Kunde / UV / Jahr
+function ortName(o){ return String(o||'').replace(/^\s*\d{4,5}\s*/,'').trim(); }
+function uvName(st){ return isBlitz(st) ? 'Blitzschutz'+(st.kunde.anlage?' – '+st.kunde.anlage:'') : (st.s1.verteiler||(st.pages[0]&&st.pages[0].verteiler)||'').trim(); }
 function filePath(st){
   var k=st.kunde, d=st.s1.beginn||today();
-  var tail=isBlitz(st) ? 'blitzschutz-'+slug(k.anlage||'') : slug([k.anlage,st.s1.verteiler||(st.pages[0]&&st.pages[0].verteiler)].filter(Boolean).join(' '));
-  return GH_DIR+'/'+slug(k.name)+'/'+d+'_'+tail+'_'+st.id+'.json';
+  return GH_DIR+'/'+slug(ortName(k.ort)||'ohne-ort')+'/'+slug(k.name)+'/'+slug(uvName(st)||'ohne-uv')+'/'+d.slice(0,4)+'/'+d+'_'+st.id+'.json';
 }
 function indexEntry(st,path){
   var n=0; [st.s1].concat(st.pages).forEach(function(pg){ pg.rows.forEach(function(r){ if(r.nr||r.ziel) n++; }); });
-  if (isBlitz(st)) return {id:st.id, path:path, typ:'blitz', kunde:st.kunde.name||'', ort:st.kunde.ort||'', anlage:st.kunde.anlage||'', verteiler:'',
+  if (isBlitz(st)) return {id:st.id, path:path, typ:'blitz', kunde:st.kunde.name||'', ort:st.kunde.ort||'', anlage:st.kunde.anlage||'', verteiler:'', uv:uvName(st),
     datum:st.s1.beginn||'', pruefer:st.s1.pruefer||'', blatt:2, stromkreise:0, trennstellen:(st.bl.trenn||[]).filter(function(v){return v!=='';}).length, updated:st.updated};
-  return {id:st.id, path:path, typ:'elektro', kunde:st.kunde.name||'', ort:st.kunde.ort||'', anlage:st.kunde.anlage||'', verteiler:st.s1.verteiler||(st.pages[0]&&st.pages[0].verteiler)||'',
+  return {id:st.id, path:path, typ:'elektro', uv:uvName(st), kunde:st.kunde.name||'', ort:st.kunde.ort||'', anlage:st.kunde.anlage||'', verteiler:st.s1.verteiler||(st.pages[0]&&st.pages[0].verteiler)||'',
     datum:st.s1.beginn||'', pruefer:st.s1.pruefer||'', blatt:1+st.pages.length, stromkreise:n, updated:st.updated};
 }
 async function ghUpdateIndex(fn){
@@ -710,20 +721,44 @@ async function loadOnline(force){
   }
   renderOnline();
 }
+var openKeys={};
 function renderOnline(){
   var box=document.getElementById('olist'), q=(document.getElementById('osearch').value||'').toLowerCase().trim();
-  var list=onlineCache.filter(function(p){ return !q || [p.kunde,p.ort,p.anlage,p.verteiler,p.pruefer].join(' ').toLowerCase().indexOf(q)>=0; })
-    .sort(function(a,b){ return a.kunde.localeCompare(b.kunde,'de') || (b.datum||'').localeCompare(a.datum||''); });
+  var list=onlineCache.filter(function(p){ return !q || [p.kunde,p.ort,p.anlage,p.verteiler,p.uv,p.pruefer,(p.datum||'').slice(0,4)].join(' ').toLowerCase().indexOf(q)>=0; });
   if (!list.length) { box.innerHTML='<p class="hint">'+(onlineCache.length?'Nichts gefunden.':'Noch keine Protokolle online gespeichert.')+'</p>'; return; }
-  var h='', last=null;
+  // Baum aufbauen: Ort > Kunde > UV > Jahr
+  var tree={};
   list.forEach(function(p){
-    if (p.kunde!==last) { h+='<p class="kgrp">'+esc(p.kunde||'Ohne Kunde')+(p.ort?' <small style="font-weight:400;color:var(--muted)">'+esc(p.ort)+'</small>':'')+'</p>'; last=p.kunde; }
-    h+='<div><span class="t"><b>'+esc(fmtD(p.datum)||'ohne Datum')+'</b> · '+esc([p.anlage,p.verteiler].filter(Boolean).join(' · ')||'–')+
+    var o=ortName(p.ort)||'Ohne Ort', k=p.kunde||'Ohne Kunde', u=p.uv||(p.typ==='blitz'?'Blitzschutz':(p.verteiler||'Ohne UV')), y=(p.datum||'').slice(0,4)||'ohne Jahr';
+    ((((tree[o]=tree[o]||{})[k]=tree[o][k]||{})[u]=tree[o][k][u]||{})[y]=tree[o][k][u][y]||[]).push(p);
+  });
+  function count(n){ return Array.isArray(n)?n.length:Object.keys(n).reduce(function(a,k){return a+count(n[k]);},0); }
+  function keys(n,desc){ return Object.keys(n).sort(function(a,b){ return desc? b.localeCompare(a,'de') : a.localeCompare(b,'de'); }); }
+  function det(key,lv,label,inner,n){
+    var open = q || openKeys[key] ? ' open' : '';
+    return '<details class="lv'+lv+'" data-k="'+esc(key)+'"'+open+'><summary>'+esc(label)+'<span class="cnt">'+count(n)+'</span></summary>'+inner+'</details>';
+  }
+  function entry(p){
+    return '<div><span class="t"><b>'+esc(fmtD(p.datum)||'ohne Datum')+'</b>'+(p.typ==='blitz'?'':' · '+esc(p.anlage||''))+
       '<small>'+esc([p.typ==='blitz'?'Blitzschutz':'Elektrische Anlage', p.pruefer, p.blatt+' Blatt', p.typ==='blitz'?(p.trennstellen||0)+' Trennstellen':p.stromkreise+' Stromkreise'].filter(Boolean).join(' · '))+(DB.items[p.id]?' · auch auf diesem Gerät':'')+'</small></span>'+
       '<span class="btns"><button class="btn" data-oopen="'+esc(p.id)+'">Öffnen</button><button class="btn pri" data-onp="'+esc(p.id)+'">Neue Prüfung</button></span></div>';
-  });
+  }
+  var h='<div class="tree">'+keys(tree).map(function(o){
+    var ko='o|'+o;
+    return det(ko,1,o, keys(tree[o]).map(function(k){
+      var kk=ko+'|'+k;
+      return det(kk,2,k, keys(tree[o][k]).map(function(u){
+        var ku=kk+'|'+u;
+        return det(ku,3,u, keys(tree[o][k][u],true).map(function(y){
+          var ky=ku+'|'+y, arr=tree[o][k][u][y].sort(function(a,b){return (b.datum||'').localeCompare(a.datum||'');});
+          return det(ky,4,y,'<div class="plist">'+arr.map(entry).join('')+'</div>',arr);
+        }).join(''), tree[o][k][u]);
+      }).join(''), tree[o][k]);
+    }).join(''), tree[o]);
+  }).join('')+'</div>';
   box.innerHTML=h;
 }
+document.getElementById('olist').addEventListener('toggle',function(e){ var d=e.target; if(d.tagName==='DETAILS' && !(document.getElementById('osearch').value||'').trim()) openKeys[d.dataset.k]=d.open; },true);
 document.getElementById('osearch').addEventListener('input',function(){ if(onlineCache) renderOnline(); });
 async function fetchOnline(id){
   var e=onlineCache.find(function(x){return x.id===id;});
