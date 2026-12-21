@@ -107,6 +107,7 @@ table.mt{border-collapse:collapse;width:100%;min-width:1130px;font-size:13px}
 .osearch{width:100%;border:1px solid var(--line);border-radius:8px;padding:10px;min-height:44px;margin-bottom:8px}
 .kgrp{margin:10px 0 2px;font-weight:700;color:var(--navy);font-size:14px}
 .plist div .btns{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+.trenn{display:grid;grid-template-columns:repeat(auto-fill,minmax(58px,1fr));gap:6px}
 .toast{position:fixed;left:50%;bottom:calc(20px + env(safe-area-inset-bottom));transform:translateX(-50%);background:#1b1f24;color:#fff;padding:10px 16px;border-radius:8px;z-index:200;opacity:0;transition:opacity .25s;pointer-events:none;font-size:14px}
 .toast.show{opacity:1}
 #upd{display:none;background:var(--yel);color:#1b1f24;text-align:center;padding:10px;font-weight:700;cursor:pointer}
@@ -203,6 +204,20 @@ var PA = [['fund','Fundamenterder'],['hwl','Hauptwasserleitung'],['hzg','Heizung
 var COLS = [['nr','Nr.',0],['ziel','Zielbezeichnung',0],['typ','Typ',0],['leiter','Leiter',0],['char','Char.',0],['in','In (A)',1],
   ['zs','Zs',1],['x2','X2',1],['rohne','Riso ohne',0],['rmit','Riso mit',0],['inar','In/Ar (A)',1],['idn','IΔn',1],['imess','Imess',1],['ausl','Ausl.-Z.',1],['ul','UL≤50V',1],['code','Code',1]];
 
+// ---------- Blitzschutz ----------
+var BL_KLASSE=['I','II','III','IV'];
+var BL_NORM=[['abb8','ABB 8. Auflage'],['vde1851','DIN VDE 0185-1'],['vde1852','DIN VDE 0185-2'],['v185100','VDE V 185-100'],['vde185103','DIN VDE 0185-103']];
+var BL_ART=[['planung','Prüfung der Planung'],['baubegl','Baubegleitende Prüfung'],['abnahme','Abnahmeprüfung'],['wdh','Wiederholungsprüfung'],['zusatz','Zusatzprüfung'],['sicht','Sichtprüfung'],['vollst','Vollständig'],['normgerecht','übereinstimmend mit den Normen']];
+var BL_BES=[['lose','lose Verbindungen'],['korr','durch Korrosion geschwächte Teile'],['erd','alle Erdanschlüsse'],['befest','Befestigungen aller Leitungen und Systembauteile'],
+  ['einbau','richtiger Einbau aller Blitzstrom- und Überspannungsableiter'],['beschaed','Beschädigung oder Auslösung Blitzstrom- oder Überspannungsableiter'],
+  ['pa','lückenloser Blitzschutzpotentialausgleich für neue Versorgungsanschlüsse oder Ergänzungen von Versorgungsanschlüssen im Inneren der baulichen Anlage, die seit der letzten Prüfung durchgeführt wurden']];
+var BL_MESS=[['durchg','Durchgängigkeit der Verbindungen, die nicht sichtbar verlegt sind'],['fang','Fangeinrichtungen'],['ableit','Ableitungen'],['pal','Potentialausgleichsleitungen (Richtwert 1 Ω)'],
+  ['ueberg','Messung der Übergangswiderstände an allen Messstellen, um die Durchgängigkeit der Leitungen festzustellen (Richtwert 1 Ω)'],['metall','Durchgang zu metallenen Installationen (Gas, Wasser, Heizung)']];
+function blNew(){ var t=[]; for(var i=0;i<40;i++) t.push(''); return {klasse:'',bauart:'',dach:'',leitungen:'',erdung:'',paText:'',naeh:'',normen:{},art:{},bes:{},mess:{},trenn:t,ausbreitung:'',freigrab:'',lage:false,ohneM:'',maengel:'',naechste:'',anlagen:'0'}; }
+function ensureState(st){ if(!st.typ) st.typ='elektro'; if(!st.bl) st.bl=blNew(); if(!st.footer) st.footer={}; return st; }
+function isBlitz(st){ return (st||S).typ==='blitz'; }
+function typLabel(st){ return isBlitz(st)?'Blitzschutz':'Elektrische Anlage'; }
+
 function emptyRow(){ var r={}; COLS.forEach(function(c){ r[c[0]]=''; }); return r; }
 function rows(n){ var a=[]; for(var i=0;i<n;i++) a.push(emptyRow()); return a; }
 function uid(){ return 'p'+Date.now().toString(36)+Math.random().toString(36).slice(2,6); }
@@ -217,11 +232,13 @@ function newState(base){
       geraete:[{fab:'',typ:''},{fab:'',typ:''},{fab:'',typ:''}], verteiler:'', rows:rows(ROWS_S1),
       keine:false, maengel:false, maengelText:'', plakette:'', naechste:''},
     pages: [{anlage:'', verteiler:'', rows:rows(ROWS_MS)}],
+    typ: 'elektro', bl: blNew(),
     footer: {uebergabe:false, zustand:false, entspricht:false, nicht:false, odAG:'', odP:'', sigAG:'', sigP:''}
   };
   if (base) {
     s.s1.pruefer = base.s1.pruefer; s.s1.netz = base.s1.netz;
     s.s1.geraete = JSON.parse(JSON.stringify(base.s1.geraete));
+    s.typ = base.typ || 'elektro';
   }
   return s;
 }
@@ -268,12 +285,12 @@ function ioRow(base,key,label){
 }
 
 // ---------- Kopf (auf jeder Seite) ----------
-function total(){ return 1 + S.pages.length; }
+function total(){ return isBlitz() ? 2 : 1 + S.pages.length; }
 function kopf(blatt, anlage){
   var k=S.kunde;
   var adr=[k.name,k.zusatz,k.strasse,k.ort].filter(Boolean).map(esc).join(', ');
   return '<div class="kopf"><div><b>'+esc(k.protNr||'')+'</b> · Kunden-Nr. <b>'+esc(k.kundenNr||'–')+'</b> · Auftrag <b>'+esc(k.auftragNr||'–')+'</b><br>'+
-    (adr? 'Auftraggeber: <b>'+adr+'</b>' : '<i>Noch keine Kundendaten</i>')+'<br>Anlage: <b>'+esc(anlage||k.anlage||'–')+'</b></div><img src="'+LOGO_EK+'" alt="Elektro Krieg"></div>';
+    (adr? 'Auftraggeber: <b>'+adr+'</b>' : '<i>Noch keine Kundendaten</i>')+'<br>'+(isBlitz()?'Standort':'Anlage')+': <b>'+esc(anlage||k.anlage||'–')+'</b>'+(isBlitz()?' · Prüfer: <b>'+esc(S.s1.pruefer||'–')+'</b>':'')+'</div><img src="'+LOGO_EK+'" alt="Elektro Krieg"></div>';
 }
 
 // ---------- Messwerttabelle ----------
@@ -305,13 +322,16 @@ function footerHtml(){
 
 // ---------- Render ----------
 function render(){
+  ensureState(S);
   var s1=S.s1, k=S.kunde, h='';
   // Kundendaten
-  h += '<section class="sheet"><div class="sheet-h"><h2>Kundendaten</h2><span class="blatt">erscheint im Kopf jeder Seite</span></div><div class="sec"><div class="grid">'+
+  h += '<section class="sheet"><div class="sheet-h"><h2>Kundendaten</h2><span class="blatt">erscheint im Kopf jeder Seite</span></div>'+
+    '<div class="sec"><h3>Was wird geprüft?</h3><div class="chips">'+opt('typ','elektro','Elektrische Anlage')+opt('typ','blitz','Blitzschutz')+'</div></div><div class="sec"><div class="grid">'+
     '<div class="ac">'+inp('kunde.name','Auftraggeber (Name / Firma)',{ph:'Tippen zum Suchen …'})+'<div class="ac-list" id="acList"></div></div>'+
     inp('kunde.zusatz','Zusatz (z. B. Abteilung)')+inp('kunde.strasse','Straße')+inp('kunde.ort','PLZ Ort')+
-    inp('kunde.kundenNr','Kunden-Nr.')+inp('kunde.auftragNr','Auftrag-Nr.')+inp('kunde.protNr','Protokoll-Nr.')+inp('kunde.anlage','Anlage')+
+    inp('kunde.kundenNr','Kunden-Nr.')+inp('kunde.auftragNr','Auftrag-Nr.')+inp('kunde.protNr','Protokoll-Nr.')+inp('kunde.anlage',isBlitz()?'Standort':'Anlage')+
     '</div></div></section>';
+  if (isBlitz()) { h += renderBlitz(); finishRender(h); return; }
 
   // Seite 1
   h += '<section class="sheet" id="seite1"><div class="sheet-h"><h2>Seite 1 – Allgemeine Angaben</h2><span class="blatt">Blatt 1 von '+total()+'</span></div>'+kopf(1);
@@ -351,10 +371,45 @@ function render(){
   // Unterschriften
   h += '<section class="sheet"><div class="sheet-h"><h2>Unterschriften</h2><span class="blatt">auf jeder Seite</span></div><div class="sec"><div class="sigs">'+
        sigHtml('AG','Auftraggeber')+sigHtml('P','Prüfer')+'</div></div></section>';
+  finishRender(h);
+}
+function finishRender(h){
   h += '<div class="addbar"><button class="btn big pri" onclick="makePdf()">PDF erstellen</button></div>';
   document.getElementById('app').innerHTML = h;
   updTop();
 }
+function ta(path,label,ph){ return '<label class="f">'+esc(label)+'<textarea data-p="'+path+'" rows="4" style="border:1px solid var(--line);border-radius:7px;padding:9px 10px;width:100%;resize:vertical"'+(ph?' placeholder="'+esc(ph)+'"':'')+'>'+esc(getP(path))+'</textarea></label>'; }
+function blIoRow(base,key,label){
+  return '<div class="chk"><span>'+esc(label)+'</span><div class="pair">'+opt(base+'.'+key,'io','in Ordnung')+opt(base+'.'+key,'nio','nicht i.O.','nio')+'</div></div>';
+}
+function renderBlitz(){
+  var b=S.bl, h='';
+  h += '<section class="sheet" id="seite1"><div class="sheet-h"><h2>Seite 1 – Blitzschutzsystem</h2><span class="blatt">Blatt 1 von 2</span></div>'+kopf(1);
+  h += '<div class="sec"><div class="grid">'+inp('s1.pruefer','Prüfer')+inp('s1.beginn','Datum der Prüfung',{type:'date'})+'</div></div>';
+  h += '<div class="sec"><h3>Angaben zur baulichen Anlage</h3><div class="grid">'+inp('kunde.anlage','Standort')+inp('bl.bauart','Bauart und Nutzung',{ph:'z. B. Massiv, Ärztehaus'})+inp('bl.dach','Art der Dacheindeckung',{ph:'z. B. Ziegel'})+'</div>'+
+       '<div style="margin-top:10px;font-size:12px;color:var(--muted)">Blitzschutzklasse</div><div class="chips" style="margin-top:4px">'+BL_KLASSE.map(function(x){return opt('bl.klasse',x,x);}).join('')+'</div></div>';
+  h += '<div class="sec"><h3>Angaben zum Blitzschutzsystem</h3><div class="grid">'+inp('bl.leitungen','Anzahl / Werkstoff / Querschnitt der Leitungen',{ph:'z. B. Alu 8'})+inp('bl.erdung','Art der Erdungsanlage',{ph:'z. B. Ring- und Fundamenterder'})+inp('bl.paText','Angaben zum Blitzschutzpotentialausgleich')+'</div>'+
+       '<div style="margin-top:10px;font-size:12px;color:var(--muted)">Näherungen beachtet</div><div class="chips" style="margin-top:4px">'+opt('bl.naeh','ja','ja')+opt('bl.naeh','nein','nein – Mängel siehe Prüfergebnis','nio')+'</div></div>';
+  h += '<div class="sec"><h3>Blitzschutznormen und -bestimmungen zum Zeitpunkt der Errichtung</h3><div class="chips">'+BL_NORM.map(function(x){return cb('bl.normen.'+x[0],x[1]);}).join('')+'</div></div>';
+  h += '<div class="sec"><h3>Art der Prüfung</h3><div class="chips">'+BL_ART.map(function(x){return cb('bl.art.'+x[0],x[1]);}).join('')+'</div></div>';
+  h += '<div class="sec"><h3>Prüfung durch Besichtigung auf</h3>'+BL_BES.map(function(x){return blIoRow('bl.bes',x[0],x[1]);}).join('')+'</div>';
+  h += '</section>';
+  h += '<section class="sheet" id="seite2"><div class="sheet-h"><h2>Seite 2 – Messen und Prüfergebnis</h2><span class="blatt">Blatt 2 von 2</span></div>'+kopf(2);
+  h += '<div class="sec"><h3>Messen</h3>'+BL_MESS.map(function(x){return blIoRow('bl.mess',x[0],x[1]);}).join('')+'</div>';
+  h += '<div class="sec"><h3>Trennstellen – R in Ω</h3><div class="trenn">'+b.trenn.map(function(v,i){
+        return '<label class="f" style="text-align:center">'+(i+1)+'<input data-p="bl.trenn.'+i+'" value="'+esc(v)+'" inputmode="decimal" autocomplete="off" style="text-align:center;padding:9px 2px"></label>';
+       }).join('')+'</div><div class="row-tools"><button class="btn" onclick="addTrenn()">+ 20 Trennstellen</button></div><p class="hint">Nicht vorhandene Messstelle mit „/“ eintragen.</p></div>';
+  h += '<div class="sec"><div class="grid">'+inp('bl.ausbreitung','Ausbreitungswiderstand der gesamten Anlage (Ω)',{im:'decimal'})+'</div>'+
+       '<div style="margin-top:10px;font-size:12px;color:var(--muted)">Optische Kontrolle durch Freigrabungen</div><div class="chips" style="margin-top:4px">'+opt('bl.freigrab','ja','ja')+opt('bl.freigrab','nein','nein')+cb('bl.lage','Lage')+'</div></div>';
+  h += '<div class="sec"><h3>Prüfergebnis</h3><div style="font-size:12px;color:var(--muted)">Das Blitzschutzsystem ist ohne Mängel</div><div class="chips" style="margin-top:4px">'+opt('bl.ohneM','ja','ja')+opt('bl.ohneM','nein','nein','nio')+'</div>'+
+       '<div class="grid" style="margin-top:10px;grid-template-columns:minmax(0,1fr)">'+ta('bl.maengel','Die Prüfung hat folgende Mängel ergeben','Mängel, je Zeile einer')+'</div>'+
+       '<div class="grid" style="margin-top:10px">'+inp('bl.naechste','Nächste Prüfung am',{ph:'z. B. 12.2030'})+inp('bl.anlagen','Anzahl Anlagen zum Prüfbericht',{im:'numeric'})+'</div></div>';
+  h += '</section>';
+  h += '<section class="sheet"><div class="sheet-h"><h2>Unterschriften</h2><span class="blatt">Seite 2</span></div><div class="sec"><div class="sigs">'+
+       sigHtml('P','Prüfer')+sigHtml('AG','Eigentümer')+'</div></div></section>';
+  return h;
+}
+window.addTrenn = function(){ for(var i=0;i<20;i++) S.bl.trenn.push(''); touch(); render(); var el=document.getElementById('seite2'); if(el) el.scrollIntoView({block:'start'}); };
 function sigHtml(key,label){
   var v=S.footer['sig'+key];
   return '<div>'+inp('footer.od'+key,'Ort, Datum – '+label,{ph:'Meiningen, '+fmtD(today())})+
@@ -376,7 +431,7 @@ app.addEventListener('input', function(e){
 });
 function refreshKopf(){
   var ks=document.querySelectorAll('.kopf');
-  ks.forEach(function(el,i){ var tmp=document.createElement('div'); tmp.innerHTML=kopf(i+1, i>0? S.pages[i-1].anlage : ''); el.replaceWith(tmp.firstChild); });
+  ks.forEach(function(el,i){ var tmp=document.createElement('div'); tmp.innerHTML=kopf(i+1, (!isBlitz() && i>0 && S.pages[i-1])? S.pages[i-1].anlage : ''); el.replaceWith(tmp.firstChild); });
 }
 function toggleChip(el){
   if (el.hasAttribute('data-cb')) {
@@ -384,7 +439,9 @@ function toggleChip(el){
     el.classList.toggle('on',v); el.setAttribute('aria-checked',v); touch();
   } else if (el.hasAttribute('data-opt')) {
     var p2=el.getAttribute('data-opt'), val=el.getAttribute('data-val');
-    var nv = getP(p2)===val ? '' : val; setP(p2,nv);
+    var nv = getP(p2)===val ? '' : val;
+    if (p2==='typ') { if (!nv || nv===S.typ) return; S.typ=nv; touch(); render(); return; }
+    setP(p2,nv);
     document.querySelectorAll('[data-opt="'+p2+'"]').forEach(function(o){ var on=o.getAttribute('data-val')===nv; o.classList.toggle('on',on); o.setAttribute('aria-checked',on); });
     touch();
   }
@@ -472,7 +529,7 @@ function renderLocal(){
   document.getElementById('plist').innerHTML = arr.map(function(p){
     var d=new Date(p.updated);
     var on = p.gh&&p.gh.path ? (p.gh.syncedAt>=p.updated ? ' · <span style="color:var(--ok)">online gespeichert</span>' : ' · <span style="color:#a07800">Änderungen nicht online</span>') : '';
-    return '<div><span class="t"><b>'+esc(p.kunde.name||'Ohne Kunde')+'</b>'+(p.id===S.id?' <i>(geöffnet)</i>':'')+on+'<small>'+esc([p.kunde.anlage,p.s1.verteiler,(1+p.pages.length)+' Blatt'].filter(Boolean).join(' · '))+' · geändert '+d.toLocaleDateString('de-DE')+' '+d.toLocaleTimeString('de-DE',{hour:'2-digit',minute:'2-digit'})+'</small></span>'+
+    return '<div><span class="t"><b>'+esc(p.kunde.name||'Ohne Kunde')+'</b>'+(p.id===S.id?' <i>(geöffnet)</i>':'')+on+'<small>'+esc([typLabel(p),p.kunde.anlage,isBlitz(p)?'':p.s1.verteiler,(isBlitz(p)?2:1+p.pages.length)+' Blatt'].filter(Boolean).join(' · '))+' · geändert '+d.toLocaleDateString('de-DE')+' '+d.toLocaleTimeString('de-DE',{hour:'2-digit',minute:'2-digit'})+'</small></span>'+
       '<button class="btn" data-open="'+p.id+'">Öffnen</button><button class="btn" data-copy="'+p.id+'" title="Kopie als neues Protokoll">Kopie</button><button class="btn warn" data-rm="'+p.id+'" aria-label="Löschen">✕</button></div>';
   }).join('') || '<p class="hint">Noch keine Protokolle gespeichert.</p>';
 }
@@ -492,7 +549,15 @@ window.newProtocol = function(){
 var KEEP_ROW=['nr','ziel','typ','leiter','char','in'];
 function cleanRows(rs){ return rs.map(function(r){ var o=emptyRow(); KEEP_ROW.forEach(function(k){ o[k]=r[k]||''; }); return o; }); }
 function newPruefungFrom(src){
-  var n=newState(), o=JSON.parse(JSON.stringify(src));
+  var n=newState(), o=ensureState(JSON.parse(JSON.stringify(src)));
+  if (isBlitz(o)) {
+    n.typ='blitz'; n.kunde=o.kunde; n.s1.pruefer=o.s1.pruefer||'';
+    var a=o.bl, b=n.bl;
+    ['klasse','bauart','dach','leitungen','erdung','paText','anlagen'].forEach(function(k){ b[k]=a[k]||b[k]; });
+    b.normen=a.normen||{}; b.art=a.art||{};
+    b.trenn=(a.trenn||[]).map(function(){return '';}); if(b.trenn.length<40) b.trenn=blNew().trenn;
+    return n;
+  }
   n.kunde=o.kunde;
   var a=o.s1, b=n.s1;
   b.nach=a.nach||{}; b.art={wdh:true};
@@ -505,13 +570,17 @@ function newPruefungFrom(src){
 }
 window.neuePruefung = function(src){
   src = src || S;
+  if (isBlitz(src)) {
+    if (!confirm('Neue Blitzschutz-Prüfung für „'+(src.kunde.name||'')+'“ anlegen?\n\nÜbernommen werden: Kundendaten, Standort, Prüfer, Blitzschutzklasse, Bauart, Dach, Leitungen, Erdungsanlage, Potentialausgleich, Normen und Art der Prüfung.\n\nGeleert werden: Besichtigung, alle Messungen und Trennstellen-Werte, Prüfergebnis, Mängel und Unterschriften. Das alte Protokoll bleibt unverändert.')) return;
+  } else
   if (!confirm('Neue Prüfung für „'+(src.kunde.name||'')+'“ anlegen?\n\nÜbernommen werden: Kundendaten, Prüfung nach, Netz, Prüfer, Messgeräte, Potentialausgleich und alle Stromkreise bis zur Überstrom-Schutzeinrichtung (Nr., Bezeichnung, Typ, Leiter, Charakteristik, In).\n\nGeleert werden: alle Messwerte, i.O./n.i.O., Prüfergebnis und Unterschriften. Das alte Protokoll bleibt unverändert.')) return;
   saveDB(); S=newPruefungFrom(src); touch(); saveDB(); closeModal('listModal'); render(); window.scrollTo(0,0);
   toast('Neue Prüfung angelegt – nach der Prüfung „Online speichern“');
 };
 function fileBase(){
   var k=S.kunde; var n=(k.name||'Protokoll')+(S.s1.verteiler?'_'+S.s1.verteiler:'');
-  return ('Pruefprotokoll_'+n.replace(/[^\wÀ-ſ\- ]+/g,'').trim().replace(/\s+/g,'_')+'_'+fmtD(S.s1.beginn||today()).replace(/\./g,'-')).slice(0,120);
+  if (isBlitz()) n=(k.name||'Protokoll')+(k.anlage?'_'+k.anlage:'');
+  return ((isBlitz()?'Blitzschutz_':'Pruefprotokoll_')+n.replace(/[^\wÀ-ſ\- ]+/g,'').trim().replace(/\s+/g,'_')+'_'+fmtD(S.s1.beginn||today()).replace(/\./g,'-')).slice(0,120);
 }
 function downloadBlob(blob,name){
   var url=URL.createObjectURL(blob), a=document.createElement('a'); a.href=url; a.download=name; document.body.appendChild(a); a.click();
@@ -574,12 +643,14 @@ async function ghPut(path,obj,msg,sha){
 }
 function filePath(st){
   var k=st.kunde, d=st.s1.beginn||today();
-  var tail=slug([k.anlage,st.s1.verteiler||(st.pages[0]&&st.pages[0].verteiler)].filter(Boolean).join(' '));
+  var tail=isBlitz(st) ? 'blitzschutz-'+slug(k.anlage||'') : slug([k.anlage,st.s1.verteiler||(st.pages[0]&&st.pages[0].verteiler)].filter(Boolean).join(' '));
   return GH_DIR+'/'+slug(k.name)+'/'+d+'_'+tail+'_'+st.id+'.json';
 }
 function indexEntry(st,path){
   var n=0; [st.s1].concat(st.pages).forEach(function(pg){ pg.rows.forEach(function(r){ if(r.nr||r.ziel) n++; }); });
-  return {id:st.id, path:path, kunde:st.kunde.name||'', ort:st.kunde.ort||'', anlage:st.kunde.anlage||'', verteiler:st.s1.verteiler||(st.pages[0]&&st.pages[0].verteiler)||'',
+  if (isBlitz(st)) return {id:st.id, path:path, typ:'blitz', kunde:st.kunde.name||'', ort:st.kunde.ort||'', anlage:st.kunde.anlage||'', verteiler:'',
+    datum:st.s1.beginn||'', pruefer:st.s1.pruefer||'', blatt:2, stromkreise:0, trennstellen:(st.bl.trenn||[]).filter(function(v){return v!=='';}).length, updated:st.updated};
+  return {id:st.id, path:path, typ:'elektro', kunde:st.kunde.name||'', ort:st.kunde.ort||'', anlage:st.kunde.anlage||'', verteiler:st.s1.verteiler||(st.pages[0]&&st.pages[0].verteiler)||'',
     datum:st.s1.beginn||'', pruefer:st.s1.pruefer||'', blatt:1+st.pages.length, stromkreise:n, updated:st.updated};
 }
 async function ghUpdateIndex(fn){
@@ -648,7 +719,7 @@ function renderOnline(){
   list.forEach(function(p){
     if (p.kunde!==last) { h+='<p class="kgrp">'+esc(p.kunde||'Ohne Kunde')+(p.ort?' <small style="font-weight:400;color:var(--muted)">'+esc(p.ort)+'</small>':'')+'</p>'; last=p.kunde; }
     h+='<div><span class="t"><b>'+esc(fmtD(p.datum)||'ohne Datum')+'</b> · '+esc([p.anlage,p.verteiler].filter(Boolean).join(' · ')||'–')+
-      '<small>'+esc([p.pruefer, p.blatt+' Blatt', p.stromkreise+' Stromkreise'].filter(Boolean).join(' · '))+(DB.items[p.id]?' · auch auf diesem Gerät':'')+'</small></span>'+
+      '<small>'+esc([p.typ==='blitz'?'Blitzschutz':'Elektrische Anlage', p.pruefer, p.blatt+' Blatt', p.typ==='blitz'?(p.trennstellen||0)+' Trennstellen':p.stromkreise+' Stromkreise'].filter(Boolean).join(' · '))+(DB.items[p.id]?' · auch auf diesem Gerät':'')+'</small></span>'+
       '<span class="btns"><button class="btn" data-oopen="'+esc(p.id)+'">Öffnen</button><button class="btn pri" data-onp="'+esc(p.id)+'">Neue Prüfung</button></span></div>';
   });
   box.innerHTML=h;
@@ -664,7 +735,7 @@ document.getElementById('olist').addEventListener('click',async function(ev){
   var b=ev.target.closest('button[data-oopen],button[data-onp]'); if(!b) return;
   var id=b.dataset.oopen||b.dataset.onp, old=b.textContent; b.disabled=true; b.textContent='Lade …';
   try {
-    var st=await fetchOnline(id);
+    var st=ensureState(await fetchOnline(id));
     if (b.dataset.onp) { b.disabled=false; b.textContent=old; neuePruefung(st); return; }
     var loc=DB.items[id];
     if (loc && loc.gh && loc.updated>(loc.gh.syncedAt||0) && !confirm('Auf diesem Gerät gibt es nicht online gespeicherte Änderungen an diesem Protokoll.\n\nOK = Online-Version laden (lokale Änderungen gehen verloren)\nAbbrechen = lokale Version behalten')) { S=loc; }
@@ -727,9 +798,33 @@ function xlRows(ws,start,end){
   var r=[]; for(var row=start; row<end; row+=3){ var o={}; XL_COLS.forEach(function(c){ o[c[0]]=xlTxt(ws,c[1]+row); }); r.push(o); } return r;
 }
 function xlFindRow(ws,col,re,from,to){ for(var r=from;r<=to;r++){ var v=xlTxt(ws,col+r); if(v && re.test(v)) return r; } return 0; }
+function excelBlitz(ws){
+  var st=newState(); st.typ='blitz'; var k=st.kunde, b=st.bl;
+  k.protNr=(xlTxt(ws,'B15').replace(/^Nr\.?\s*/i,'Nr. ')||'Nr. 1'); k.kundenNr=xlTxt(ws,'CG15'); k.auftragNr=xlTxt(ws,'AE18');
+  k.zusatz=xlTxt(ws,'B21'); k.name=xlTxt(ws,'B24'); k.strasse=xlTxt(ws,'B27'); k.ort=xlTxt(ws,'B30'); k.anlage=xlTxt(ws,'BF39');
+  st.s1.pruefer=xlTxt(ws,'L33');
+  [['I','BK45'],['II','BU45'],['III','CE45'],['IV','CO45']].forEach(function(x){ if(xlB(ws,x[1])) b.klasse=x[0]; });
+  b.bauart=xlTxt(ws,'BF48'); b.dach=xlTxt(ws,'BF51'); b.leitungen=xlTxt(ws,'BF60'); b.erdung=xlTxt(ws,'BF63'); b.paText=xlTxt(ws,'BF66');
+  b.naeh=xlB(ws,'BK69')?'ja':(xlB(ws,'BU69')?'nein':'');
+  b.normen={abb8:xlB(ws,'AG78'),vde1851:xlB(ws,'CM78'),vde1852:xlB(ws,'AG81'),v185100:xlB(ws,'CM81'),vde185103:xlB(ws,'AG84')};
+  b.art={planung:xlB(ws,'AG93'),baubegl:xlB(ws,'CM93'),abnahme:xlB(ws,'AG96'),wdh:xlB(ws,'CM96'),zusatz:xlB(ws,'AG99'),sicht:xlB(ws,'CM99'),vollst:xlB(ws,'AG102'),normgerecht:xlB(ws,'CM102')};
+  function ioOf(ref){ var c=ws[ref]; if(!c||c.t!=='b') return ''; return c.v?'io':'nio'; }
+  [['lose',111],['korr',114],['erd',117],['befest',120],['einbau',123],['beschaed',126],['pa',129]].forEach(function(x){ b.bes[x[0]]=ioOf('CE'+x[1]); });
+  [['durchg',204],['fang',207],['ableit',210],['pal',213],['ueberg',216],['metall',222]].forEach(function(x){ b.mess[x[0]]=ioOf('BW'+x[1]); });
+  var TC=['M','R','W','AB','AG','AL','AQ','AV','BA','BF','BK','BP','BU','BZ','CE','CJ','CO','CT','CY','DD'];
+  b.trenn=[]; [231,237].forEach(function(r){ TC.forEach(function(c){ b.trenn.push(xlTxt(ws,c+r)); }); });
+  b.ausbreitung=xlTxt(ws,'AT243');
+  b.freigrab=xlB(ws,'AY246')?'ja':(xlB(ws,'BI246')?'nein':''); b.lage=xlB(ws,'BT246');
+  b.ohneM=xlB(ws,'BF255')?'ja':(xlB(ws,'BP255')?'nein':'');
+  var ml=[]; for(var r=258;r<=296;r+=3){ var t=xlTxt(ws,'BA'+r); if(t) ml.push(t); } b.maengel=ml.join('\n');
+  b.naechste=xlTxt(ws,'AH299'); b.anlagen=xlTxt(ws,'CL305')||'0';
+  var od=xlTxt(ws,'AC311'); st.s1.beginn=xlIso(od)||st.s1.beginn; if(od) st.footer.odP='Meiningen, '+od;
+  return st;
+}
 function excelToState(wb){
   var sh=wb.SheetNames.map(function(n){return wb.Sheets[n];});
   var s1=sh[0];
+  if (/Blitzschutz/i.test(xlTxt(s1,'B3'))) return excelBlitz(s1);
   if (!/Prüfung elektrischer Anlagen/i.test(xlTxt(s1,'A6')) || !/Prüfung nach/i.test(xlTxt(s1,'A39')))
     throw new Error('Das sieht nicht wie das Prüfprotokoll aus (Seite 1 passt nicht zur Vorlage).');
   var st=newState(); var k=st.kunde, p=st.s1;
@@ -779,8 +874,9 @@ window.importExcel = async function(el){
     var wb=XLSX.read(buf,{type:'array',cellDates:true});
     var st=excelToState(wb);
     var n=0; st.pages.forEach(function(pg){ pg.rows.forEach(function(r){ if(r.nr||r.ziel) n++; }); });
+    var msg = isBlitz(st) ? 'Blitzschutz-Protokoll übernommen ('+st.bl.trenn.filter(function(v){return v!=='';}).length+' Trennstellen)' : null;
     saveDB(); S=st; touch(); saveDB(); closeModal('listModal'); render(); window.scrollTo(0,0);
-    toast('Excel übernommen: '+(1+st.pages.length)+' Seiten, '+n+' Stromkreise');
+    toast(msg || ('Excel übernommen: '+(1+st.pages.length)+' Seiten, '+n+' Stromkreise'));
   } catch(e){ console.error(e); alert('Import fehlgeschlagen: '+e.message); }
   lbl.firstChild.textContent=old;
 };
@@ -789,15 +885,15 @@ window.importExcel = async function(el){
 var M=8, PW=210, W=PW-2*M;
 function setF(doc,b,sz){ doc.setFont('LS', b?'bold':'normal'); doc.setFontSize(sz); }
 function box(doc,x,y,w,h){ doc.rect(x,y,w,h); }
-function tx(doc,t,x,y,o){ doc.text(String(t==null?'':t),x,y,o||{}); }
+function tx(doc,t,x,y,o){ doc.text(Array.isArray(t)?t:String(t==null?'':t),x,y,o||{}); }
 function fit(doc,t,w){ t=String(t==null?'':t); if(doc.getTextWidth(t)<=w) return t; while(t.length>1&&doc.getTextWidth(t+'…')>w) t=t.slice(0,-1); return t+'…'; }
 function cbx(doc,x,y,on){ doc.setLineWidth(0.25); doc.rect(x,y-2.6,2.9,2.9); if(on){ doc.setLineWidth(0.5); doc.line(x+0.5,y-1.2,x+1.2,y-0.4); doc.line(x+1.2,y-0.4,x+2.5,y-2.2); doc.setLineWidth(0.25);} }
 
 function pdfHeader(doc,blatt,anlage){
-  var k=S.kunde, y=M;
+  var k=S.kunde, y=M, bz=isBlitz();
   doc.setDrawColor(0); doc.setLineWidth(0.3);
   box(doc,M,y,W,15);
-  setF(doc,1,14); tx(doc,'Prüfung elektrischer Anlagen',M+2,y+6.5);
+  setF(doc,1,14); tx(doc,bz?'Prüfung des Blitzschutzsystems':'Prüfung elektrischer Anlagen',M+2,y+6.5);
   setF(doc,0,9); tx(doc,'Prüfprotokoll',M+2,y+12);
   doc.addImage(LOGO_EH,'JPEG',M+W-46,y+2,44,11.5);
   y+=15;
@@ -820,6 +916,12 @@ function pdfHeader(doc,blatt,anlage){
   setF(doc,0,9); tx(doc,'Landwehrstraße 2',M+W/2+2,y+16.6); tx(doc,'98617 Meiningen',M+W/2+2,y+20.6);
   y+=22;
   box(doc,M,y,W,6);
+  if (bz) {
+    box(doc,M,y,W/2,6); box(doc,M+W/2,y,W/2,6);
+    setF(doc,0,9); tx(doc,'Prüfer:',M+2,y+4.2); setF(doc,1,10); tx(doc,fit(doc,S.s1.pruefer||'',W/2-20),M+16,y+4.2);
+    setF(doc,0,9); tx(doc,'Datum:',M+W/2+2,y+4.2); setF(doc,1,10); tx(doc,fmtD(S.s1.beginn),M+W/2+16,y+4.2);
+    return y+6;
+  }
   setF(doc,0,9); tx(doc,'Anlage:',M+2,y+4.2); setF(doc,1,10); tx(doc,fit(doc,anlage||k.anlage||'',W-20),M+16,y+4.2);
   return y+6;
 }
@@ -971,16 +1073,104 @@ function pdfMessseite(doc,pg,i){
   pdfFooter(doc,y+2);
 }
 
+
+// ---------- PDF Blitzschutz ----------
+function pdfSec(doc,y,title){ doc.setFillColor(232,237,243); doc.rect(M,y,W,5.6,'FD'); setF(doc,1,9); tx(doc,title,M+2,y+3.95); return y+5.6; }
+function pdfBlRow(doc,y,label,value,h){
+  h=h||5.6; box(doc,M,y,W,h);
+  setF(doc,0,8.5); tx(doc,label,M+3,y+h/2+1.2);
+  if (value!=null) { setF(doc,1,9); tx(doc,fit(doc,value,W-96),M+92,y+h/2+1.2); }
+  return y+h;
+}
+function pdfIoRows(doc,y,items,store){
+  items.forEach(function(it){
+    setF(doc,0,8.2);
+    var lines=doc.splitTextToSize(it[1],W-62), h=Math.max(5.6,lines.length*3.6+2);
+    box(doc,M,y,W,h); tx(doc,lines,M+3,y+3.9);
+    var v=store[it[0]], cy=y+h/2+1.3;
+    cbx(doc,M+W-52,cy,v==='io'); setF(doc,0,8); tx(doc,'in Ordnung',M+W-48,cy-0.2);
+    cbx(doc,M+W-27,cy,v==='nio'); tx(doc,'nicht i.O.',M+W-23,cy-0.2);
+    y+=h;
+  });
+  return y;
+}
+function pdfBlitz(doc){
+  var b=S.bl, k=S.kunde, y, L=5.6;
+  // Seite 1
+  y=pdfHeader(doc,1,'')+3;
+  y=pdfSec(doc,y,'Angaben zur baulichen Anlage');
+  y=pdfBlRow(doc,y,'Standort',k.anlage||'');
+  box(doc,M,y,W,L); setF(doc,0,8.5); tx(doc,'Blitzschutzklasse',M+3,y+L/2+1.2);
+  BL_KLASSE.forEach(function(x,i){ var px=M+92+i*22; setF(doc,1,9); tx(doc,x,px,y+L/2+1.2); cbx(doc,px+doc.getTextWidth(x)+2,y+L/2+1.3,b.klasse===x); });
+  y+=L;
+  y=pdfBlRow(doc,y,'Bauart und Nutzung',b.bauart); y=pdfBlRow(doc,y,'Art der Dacheindeckung',b.dach);
+  y+=3; y=pdfSec(doc,y,'Angaben zum Blitzschutzsystem');
+  y=pdfBlRow(doc,y,'Anzahl / Werkstoff / Querschnitt der Leitungen',b.leitungen);
+  y=pdfBlRow(doc,y,'Art der Erdungsanlage',b.erdung);
+  y=pdfBlRow(doc,y,'Angaben zum Blitzschutzpotentialausgleich',b.paText);
+  box(doc,M,y,W,L); setF(doc,0,8.5); tx(doc,'Näherungen beachtet',M+3,y+L/2+1.2);
+  tx(doc,'ja',M+92,y+L/2+1.2); cbx(doc,M+97,y+L/2+1.3,b.naeh==='ja'); tx(doc,'nein',M+106,y+L/2+1.2); cbx(doc,M+114,y+L/2+1.3,b.naeh==='nein');
+  tx(doc,'Mängel: siehe Prüfergebnis',M+122,y+L/2+1.2); y+=L;
+  y+=3; y=pdfSec(doc,y,'Blitzschutznormen und -bestimmungen zum Zeitpunkt der Errichtung');
+  var nl=[[BL_NORM[0],BL_NORM[1]],[BL_NORM[2],BL_NORM[3]],[BL_NORM[4],null]];
+  nl.forEach(function(r){ box(doc,M,y,W,L); r.forEach(function(it,ci){ if(!it) return; var px=M+3+ci*W/2; cbx(doc,px,y+L/2+1.3,b.normen[it[0]]); setF(doc,0,8.5); tx(doc,it[1],px+4.5,y+L/2+1.2); }); y+=L; });
+  y+=3; y=pdfSec(doc,y,'Art der Prüfung');
+  for (var i=0;i<BL_ART.length;i+=2){ box(doc,M,y,W,L); [BL_ART[i],BL_ART[i+1]].forEach(function(it,ci){ var px=M+3+ci*W/2; cbx(doc,px,y+L/2+1.3,b.art[it[0]]); setF(doc,0,8.5); tx(doc,it[1],px+4.5,y+L/2+1.2); }); y+=L; }
+  y+=3; y=pdfSec(doc,y,'Prüfung durch Besichtigung auf');
+  y=pdfIoRows(doc,y,BL_BES,b.bes);
+  // Seite 2
+  doc.addPage();
+  y=pdfHeader(doc,2,'')+3;
+  y=pdfSec(doc,y,'Messen');
+  y=pdfIoRows(doc,y,BL_MESS,b.mess);
+  y+=3;
+  var per=20, cw=(W-24)/per, rhT=5.4;
+  for (var s0=0; s0<b.trenn.length; s0+=per){
+    box(doc,M,y,24,rhT); box(doc,M,y+rhT,24,rhT); setF(doc,1,7.5); tx(doc,'Trennstelle',M+2,y+3.8); setF(doc,0,7.5); tx(doc,'R in Ω',M+2,y+rhT+3.8);
+    for (var c=0;c<per;c++){ var x=M+24+c*cw, idx=s0+c; box(doc,x,y,cw,rhT); box(doc,x,y+rhT,cw,rhT);
+      setF(doc,1,7.5); tx(doc,String(idx+1),x+cw/2,y+3.8,{align:'center'});
+      var v=b.trenn[idx]; if (v!=null && v!=='') { setF(doc,0,7.5); var fs=7.5; while(fs>5&&doc.getTextWidth(String(v))>cw-0.8){fs-=0.25;doc.setFontSize(fs);} tx(doc,String(v),x+cw/2,y+rhT+3.8,{align:'center'}); } }
+    y+=2*rhT;
+  }
+  y+=3;
+  y=pdfBlRow(doc,y,'Ausbreitungswiderstand der gesamten Anlage',b.ausbreitung?b.ausbreitung+' Ω':'');
+  box(doc,M,y,W,L); setF(doc,0,8.5); tx(doc,'optische Kontrolle durch Freigrabungen',M+3,y+L/2+1.2);
+  tx(doc,'ja',M+92,y+L/2+1.2); cbx(doc,M+97,y+L/2+1.3,b.freigrab==='ja'); tx(doc,'nein',M+106,y+L/2+1.2); cbx(doc,M+114,y+L/2+1.3,b.freigrab==='nein');
+  tx(doc,'Lage',M+124,y+L/2+1.2); cbx(doc,M+132,y+L/2+1.3,b.lage); y+=L;
+  y+=3; y=pdfSec(doc,y,'Prüfergebnis');
+  box(doc,M,y,W,L); setF(doc,0,8.5); tx(doc,'Das Blitzschutzsystem ist ohne Mängel',M+3,y+L/2+1.2);
+  tx(doc,'ja',M+92,y+L/2+1.2); cbx(doc,M+97,y+L/2+1.3,b.ohneM==='ja'); tx(doc,'nein',M+106,y+L/2+1.2); cbx(doc,M+114,y+L/2+1.3,b.ohneM==='nein'); y+=L;
+  var sigTop=297-M-30, metaH=3*L+2;
+  var mh=Math.max(16, sigTop-metaH-y-2);
+  box(doc,M,y,W,mh); setF(doc,0,8.5); tx(doc,'Die Prüfung hat folgende Mängel ergeben:',M+3,y+4);
+  setF(doc,0,9); var ml=doc.splitTextToSize(b.maengel||'',W-8); var maxL=Math.floor((mh-7)/4.1); if(ml.length>maxL){ ml=ml.slice(0,maxL); ml[maxL-1]+=' …'; } tx(doc,ml,M+4,y+9,{lineHeightFactor:1.3});
+  y+=mh+2;
+  setF(doc,0,8.5); tx(doc,'nächste Prüfung am:',M+3,y+4); setF(doc,1,9); tx(doc,b.naechste||'',M+36,y+4);
+  setF(doc,0,8.5); tx(doc,'Der Prüfbericht enthält  2  Seiten',M+3,y+L+4); tx(doc,'Der Prüfbericht enthält  '+(b.anlagen||'0')+'  Anlagen',M+W/2,y+L+4);
+  tx(doc,'Ort / Datum:',M+3,y+2*L+4); setF(doc,1,9); tx(doc,S.footer.odP||('Meiningen, '+fmtD(S.s1.beginn)),M+24,y+2*L+4);
+  // Unterschriften
+  var half=W/2, ly=297-M-6;
+  [[M,S.footer.sigP,'Unterschrift des Prüfers'],[M+half,S.footer.sigAG,'Unterschrift des Eigentümers']].forEach(function(sg){
+    var lx=sg[0]+4, lw=half-8;
+    doc.setLineWidth(0.25); doc.line(lx,ly,lx+lw,ly); setF(doc,0,7); tx(doc,sg[2],lx+lw/2,ly+3.2,{align:'center'});
+    if (sg[1]) { try { var p=doc.getImageProperties(sg[1]); var mxh=20, mw=lw-6, r=Math.min(mw/p.width,mxh/p.height); doc.addImage(sg[1],'PNG',lx+(lw-p.width*r)/2,ly-0.8-p.height*r,p.width*r,p.height*r); } catch(e){} }
+  });
+}
+function buildPdf(doc){
+  doc.addFileToVFS('LS-R.ttf',FONT_R); doc.addFont('LS-R.ttf','LS','normal');
+  doc.addFileToVFS('LS-B.ttf',FONT_B); doc.addFont('LS-B.ttf','LS','bold');
+  ensureState(S);
+  if (isBlitz()) { pdfBlitz(doc); return; }
+  pdfSeite1(doc);
+  S.pages.forEach(function(pg,i){ doc.addPage(); pdfMessseite(doc,pg,i); });
+}
 window.makePdf = async function(){
   var btn=document.getElementById('btnPdf'); btn.disabled=true; btn.textContent='PDF wird erstellt …';
   try {
     if (!window.jspdf) throw new Error('PDF-Bibliothek nicht geladen. Einmal mit Internet öffnen.');
     var doc=new window.jspdf.jsPDF({unit:'mm',format:'a4',orientation:'portrait',compress:true});
-    doc.addFileToVFS('LS-R.ttf',FONT_R); doc.addFont('LS-R.ttf','LS','normal');
-    doc.addFileToVFS('LS-B.ttf',FONT_B); doc.addFont('LS-B.ttf','LS','bold');
-    doc.setProperties({title:'Prüfprotokoll '+(S.kunde.name||''),author:'Elektro Krieg Meiningen'});
-    pdfSeite1(doc);
-    S.pages.forEach(function(pg,i){ doc.addPage(); pdfMessseite(doc,pg,i); });
+    doc.setProperties({title:(isBlitz()?'Blitzschutz ':'Prüfprotokoll ')+(S.kunde.name||''),author:'Elektro Krieg Meiningen'});
+    buildPdf(doc);
     var blob=doc.output('blob'), name=fileBase()+'.pdf';
     var file = (typeof File!=='undefined') ? new File([blob],name,{type:'application/pdf'}) : null;
     if (file && navigator.canShare && navigator.canShare({files:[file]}) && /iPad|iPhone|iPod|Android/i.test(navigator.userAgent+(navigator.maxTouchPoints>1?' iPad':''))) {
@@ -990,7 +1180,7 @@ window.makePdf = async function(){
   } catch(e){ console.error(e); alert('Fehler beim Erstellen der PDF: '+e.message); }
   btn.disabled=false; btn.textContent='PDF erstellen';
 };
-window.__pdfTest = function(){ var doc=new window.jspdf.jsPDF({unit:'mm',format:'a4'}); doc.addFileToVFS('LS-R.ttf',FONT_R); doc.addFont('LS-R.ttf','LS','normal'); doc.addFileToVFS('LS-B.ttf',FONT_B); doc.addFont('LS-B.ttf','LS','bold'); pdfSeite1(doc); S.pages.forEach(function(pg,i){ doc.addPage(); pdfMessseite(doc,pg,i); }); return doc.output('datauristring'); };
+window.__pdfTest = function(){ var doc=new window.jspdf.jsPDF({unit:'mm',format:'a4'}); buildPdf(doc); return doc.output('datauristring'); };
 
 // ---------- Update / Service Worker ----------
 window.clearCacheAndReload = async function(){
